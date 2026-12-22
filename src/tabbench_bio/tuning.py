@@ -7,7 +7,7 @@ import re
 import numpy as np
 from sklearn.model_selection import GroupShuffleSplit, ParameterGrid, train_test_split
 
-TUNABLE_MODELS = frozenset({"RF", "XT", "LR", "KNN", "XGB", "NN_TORCH"})
+TUNABLE_MODELS = frozenset({"RF", "XT", "LR", "KNN", "XGB", "NN_TORCH", "ILTM"})
 
 
 def tuning_specs(models):
@@ -160,6 +160,10 @@ def _solve_group_component(
     return None
 
 
+class InfeasibleGroupSplitError(AssertionError):
+    """Whole groups cannot be assigned with all classes on both sides."""
+
+
 def _class_aware_group_split(y, groups, validation_fraction: float, seed: int):
     """Deterministically allocate groups so every class appears on both sides."""
     infeasible_msg = (
@@ -208,7 +212,8 @@ def _class_aware_group_split(y, groups, validation_fraction: float, seed: int):
     valid_groups: set = set()
     for comp_g, comp_c in components:
         solved = _solve_group_component(comp_g, comp_c, group_classes, class_to_groups, order)
-        assert solved is not None, infeasible_msg
+        if solved is None:
+            raise InfeasibleGroupSplitError(infeasible_msg)
         tr_c, va_c = solved
         train_groups |= tr_c
         valid_groups |= va_c

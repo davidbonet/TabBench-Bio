@@ -97,7 +97,15 @@ def test_tcml_v3_plan_generates_28_valid_cells_and_clean_jobs(tmp_path):
     assert plan["environments"]["tabpfn4api"] == ["TABPFN-V4-API"]
     assert any(job["model"] == "TABPFN-V4-API" for job in plan["cpu_jobs"])
     tuned_models = {job["model"] for job in all_jobs if job["model"].endswith("-TUNED")}
-    assert tuned_models == {"RF-TUNED", "XT-TUNED", "LR-TUNED", "XGB-TUNED", "NN_TORCH-TUNED"}
+    assert tuned_models == {
+        "RF-TUNED",
+        "XT-TUNED",
+        "LR-TUNED",
+        "XGB-TUNED",
+        "NN_TORCH-TUNED",
+        "ILTM-TUNED",
+    }
+    assert plan["environments"]["iltm"] == ["ILTM"]
 
     # AUTOGLUON stays isolated to its own environment and is sharded 5 folds x 4 shards = 20/cell.
     ag_jobs = [job for job in plan["gpu_jobs"] if job["model"] == "AUTOGLUON"]

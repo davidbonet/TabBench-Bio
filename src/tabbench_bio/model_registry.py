@@ -117,6 +117,7 @@ EXECUTION_REGISTRY = {
         device="gpu",
         environment="iltm",
         estimator="tabbench_bio.models.iltm:create_iltm",
+        inner_validation=True,
     ),
     "SELDON": ExecutionSpec(
         device="gpu",

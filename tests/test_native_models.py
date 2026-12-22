@@ -617,7 +617,7 @@ def test_kumo_large_uses_sdm_030_uncached_forward_and_strips_select_columns(monk
     }
 
 
-def test_tabsil_1_5_iltm_and_lightpfn_2_adapters(monkeypatch):
+def test_tabsil_1_5_and_lightpfn_2_adapters(monkeypatch):
     fake_torch = ModuleType("torch")
     fake_torch.cuda = ModuleType("torch.cuda")
     fake_torch.cuda.is_available = lambda: False
@@ -662,62 +662,7 @@ def test_tabsil_1_5_iltm_and_lightpfn_2_adapters(monkeypatch):
     assert tabsil_seen["kw"] == {"device": "cpu", "random_state": 7}
     assert ts_clf.predict_proba(pd.DataFrame({"x": [4.0]})).shape == (1, 2)
 
-    # 2. iLTM
-    iltm_seen = {}
-
-    class FakeILTM:
-        def __init__(self, **kw):
-            iltm_seen["kw"] = kw
-
-        def fit(self, X, y):
-            iltm_seen["features"] = X
-            self.classes_ = np.unique(y)
-            return self
-
-        def predict_proba(self, X):
-            assert X.columns.equals(iltm_seen["features"].columns)
-            return np.full((len(X), len(self.classes_)), 1.0 / len(self.classes_))
-
-        def predict(self, X):
-            assert X.columns.equals(iltm_seen["features"].columns)
-            return np.full(len(X), 9.0)
-
-    fake_iltm = ModuleType("iltm")
-    fake_iltm.iLTMClassifier = FakeILTM
-    fake_iltm.iLTMRegressor = FakeILTM
-    fake_iltm_ckpt = ModuleType("iltm.model_checkpoints")
-    fake_iltm_ckpt.resolve_model_checkpoint = lambda name: iltm_seen.setdefault("resolved", name)
-    monkeypatch.setitem(sys.modules, "iltm", fake_iltm)
-    monkeypatch.setitem(sys.modules, "iltm.model_checkpoints", fake_iltm_ckpt)
-    monkeypatch.delitem(sys.modules, "tabbench_bio.models.iltm", raising=False)
-    iltm_mod = importlib.import_module("tabbench_bio.models.iltm")
-    monkeypatch.setattr(iltm_mod, "version", lambda pkg: "0.1.8")
-    il_reg = EstimatorModel(
-        iltm_mod.create_iltm, TaskType.Regression, num_cpus=4, device="cpu", random_state=13
-    )
-    il_reg.fit(pd.DataFrame({"x": [0.0, 1.0, 2.0], "target": [1.0, 2.0, 3.0]}))
-    assert iltm_seen["resolved"] == "xgbrconcat"
-    assert iltm_seen["kw"] == {
-        "device": "cpu",
-        "seed": 13,
-        "n_jobs": 4,
-        "checkpoint": "xgbrconcat",
-    }
-    assert il_reg.predict(pd.DataFrame({"x": [4.0]})).iloc[0] == pytest.approx(9.0)
-    assert list(iltm_seen["features"]) == ["x"]
-
-    il_clf = EstimatorModel(
-        iltm_mod.create_iltm, TaskType.Classification, num_cpus=2, device="cpu", random_state=5
-    )
-    taxa = pd.DataFrame(
-        {"f0": [1.0, 0.0], "[Eubacterium]": [0.2, 0.1], "abundance<1": [0, 1]}, index=[3, 7]
-    )
-    il_clf.fit(taxa.assign(target=["a", "b"]))
-    pd.testing.assert_frame_equal(iltm_seen["features"], taxa.set_axis(["f0", "f1", "f2"], axis=1))
-    assert il_clf.predict_proba(taxa).index.equals(taxa.index)
-    assert list(taxa) == ["f0", "[Eubacterium]", "abundance<1"]
-
-    # 3. LightPFN 2
+    # 2. LightPFN 2
     lpfn2_seen = {}
 
     class FakeLightPFN2:

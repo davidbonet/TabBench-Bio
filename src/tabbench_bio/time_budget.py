@@ -15,6 +15,13 @@ class UnitTimeoutError(BaseException):
     """
 
 
+def remaining_time() -> float | None:
+    """Seconds left on the tightest active unit, search or refit deadline."""
+    if not _DEADLINE_STACK:
+        return None
+    return max(0.0, _DEADLINE_STACK[-1] - time.monotonic())
+
+
 @contextmanager
 def _time_budget(seconds: float):
     """Raise :class:`UnitTimeoutError` once *seconds* of wall clock have elapsed.
