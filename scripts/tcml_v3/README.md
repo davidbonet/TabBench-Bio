@@ -8,7 +8,7 @@ Standalone SLURM pipeline for a fresh TabBench-Bio v3.0 run on TCML with zero v2
 - Builds every environment fresh via `uv` from v3.0 `environments/*.txt` (zero AutoGluon in peer venvs; `AUTOGLUON` stays isolated in `environments/autogluon.txt`).
 - Freezes `split_manifest.json` from `cap_25000` (a full-sample capped cell covering every enabled dataset, including `gp-maize-FT` and `gp-switchgrass-HT`), then pre-populates `DUMMY` across all 28 cells.
 - Uses the full 28-cell grid (`configs/grid_sweep_all.json`) plus all tuned grids (`configs/models/*_tuned.json`) with a uniform 3600 s (1 h) per-split time limit across all models, including `AUTOGLUON`.
-- Splits each large-sample cell (`n_train >= 500` or full) and every `AUTOGLUON` cell into five folds. The full roster uses four dataset shards per fold. Explicit dataset lists use up to 18 datasets per shard. Other small-sample cells run in a single task per `(cell, model)`. SLURM array chunks of at most 1000 indices chain via `afterany` to respect the CPU and GPU concurrency limits.
+- Schedules each fold separately for `AUTOGLUON`, `ILTM-TUNED` and all models at `n_train >= 500` or full training size. The full roster uses four dataset shards per fold. Explicit dataset lists use up to 18 datasets per shard. Other small-sample cells run in a single task per `(cell, model)`. SLURM array chunks of at most 1000 indices chain via `afterany` to respect the CPU and GPU concurrency limits.
 - Never reads, copies, or merges any v2.0 database, legacy cache, or archived venv.
 
 ## SLURM Topology

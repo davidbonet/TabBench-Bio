@@ -607,7 +607,7 @@
     "key": "ILTM-TUNED",
     "base_model": "ILTM",
     "display": "iLTM (tuned)",
-    "description": "Selection starts with the default iLTM configuration, followed by up to 25 seeded draws from the iLTM 0.1.8 search space. Each fit uses separate training rows for early stopping and adaptive retrieval."
+    "description": "Selection starts with the default iLTM configuration, followed by up to 25 seeded draws from the iLTM 0.1.8 search space. Where feasible, each fit reserves separate training rows for early stopping and adaptive retrieval. Holding out whole groups can exceed the 10% target."
   },
   {
     "key": "LR-TUNED",

@@ -9,7 +9,7 @@ from iltm import iLTMClassifier, iLTMRegressor
 
 from tabbench_bio.models._tfm import torch_device
 from tabbench_bio.time_budget import UnitTimeoutError, remaining_time
-from tabbench_bio.tuning import InfeasibleGroupSplitError, selection_split
+from tabbench_bio.tuning import InfeasibleGroupSplitError, class_aware_group_split, selection_split
 
 CHECKPOINT_NAME = "xgbrconcat"
 
@@ -26,35 +26,31 @@ def _validation_split(
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """Keep every label in training, including labels confined to one group."""
     assert y.index.is_unique, "Training row identifiers must be unique"
+    if len(y) < 4:
+        return None
+    if groups is not None and groups.is_unique:
+        groups = None
+    if groups is not None and groups.value_counts().max() > len(y) - 2:
+        return None
+
     eligible = y
+    train_only = set()
     if classification:
-        # A single group can contain several labels. Reserving it for training
-        # can leave another label with only one eligible group.
-        while len(eligible):
-            if groups is None:
-                keep = eligible.duplicated(keep=False)
-            else:
-                ids = groups.loc[eligible.index]
-                unique = ids.groupby(eligible).transform("nunique") == 1
-                keep = ~ids.isin(ids[unique])
-            if keep.all():
-                break
-            eligible = eligible[keep]
+        if groups is None:
+            eligible = y[y.duplicated(keep=False)]
+        else:
+            # A reserved study still supplies its other labels to training.
+            confined = groups.groupby(y).transform("nunique") == 1
+            train_only = set(groups[confined])
+            eligible = y[~groups.isin(train_only)]
         if eligible.nunique() < 2:
             return None
 
-    if len(eligible) < 4:
-        return None
-    eligible_groups = groups.loc[eligible.index] if groups is not None else None
-    if eligible_groups is not None and eligible_groups.value_counts().max() > len(eligible) - 2:
-        return None
-    # Preserve iLTM's 10% target. selection_split grows a stratified holdout
-    # to at least one row per eligible class and preserves whole groups.
     spec = {"validation_fraction": max(0.1, 2 / len(eligible)), "seed": seed}
     try:
-        _, valid = selection_split(
-            eligible.to_frame("target"), eligible_groups, spec, classification
-        )
+        if train_only:
+            return class_aware_group_split(y, groups, **spec, train_only_groups=train_only)
+        _, valid = selection_split(eligible.to_frame("target"), groups, spec, classification)
     except InfeasibleGroupSplitError:
         # Even with two groups per class, overlapping labels can make the
         # assignment impossible. Never switch to a row-wise split.

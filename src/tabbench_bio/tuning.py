@@ -77,12 +77,13 @@ def _solve_group_component(
     group_classes: dict,
     class_to_groups: dict,
     order: dict,
+    reserved_classes: set,
 ) -> tuple[set, set] | None:
     """Partition one connected component of groups so every class appears on both sides."""
     # Fast greedy pass first.
     train_g: set = set()
     valid_g: set = set()
-    train_c: set = set()
+    train_c = reserved_classes.copy()
     valid_c: set = set()
     greedy_ok = True
     for cls in sorted(comp_classes, key=lambda c: (len(class_to_groups[c]), str(c))):
@@ -116,7 +117,9 @@ def _solve_group_component(
         all_covered = True
         for cls in class_list:
             gs = class_to_groups[cls]
-            has_tr = any(assignment[g] == 0 for g in gs if g in assignment)
+            has_tr = cls in reserved_classes or any(
+                assignment[g] == 0 for g in gs if g in assignment
+            )
             has_va = any(assignment[g] == 1 for g in gs if g in assignment)
             if has_tr and has_va:
                 continue
@@ -164,20 +167,26 @@ class InfeasibleGroupSplitError(AssertionError):
     """Whole groups cannot be assigned with all classes on both sides."""
 
 
-def _class_aware_group_split(y, groups, validation_fraction: float, seed: int):
-    """Deterministically allocate groups so every class appears on both sides."""
+def class_aware_group_split(
+    y, groups, validation_fraction: float, seed: int, *, train_only_groups=()
+):
+    """Cover every eligible class on both sides, counting groups reserved for training."""
     infeasible_msg = (
         "Inner split must contain every class in both partitions; use a larger sample budget"
     )
-    unique_groups = list(dict.fromkeys(groups.tolist()))
+    reserved = groups.isin(train_only_groups)
+    reserved_classes = set(y[reserved])
+    unique_groups = list(dict.fromkeys(groups[~reserved].tolist()))
     group_sizes = groups.value_counts().to_dict()
     group_classes = {g: set(vals.tolist()) for g, vals in y.groupby(groups, sort=False)}
-    all_classes = set(y.tolist())
+    all_classes = set(y[~reserved])
     class_to_groups: dict = {cls: [] for cls in all_classes}
     for g in unique_groups:
         for cls in group_classes[g]:
             class_to_groups[cls].append(g)
-    assert all(len(gs) >= 2 for gs in class_to_groups.values()), infeasible_msg
+    assert all(cls in reserved_classes or len(gs) >= 2 for cls, gs in class_to_groups.items()), (
+        infeasible_msg
+    )
 
     # Partition groups into connected components sharing classes so independent motifs
     # (e.g. disjoint paths/cycles) solve cleanly without combinatorial blowup.
@@ -208,10 +217,12 @@ def _class_aware_group_split(y, groups, validation_fraction: float, seed: int):
         1, min(len(unique_groups) - 1, round(len(unique_groups) * validation_fraction))
     )
 
-    train_groups: set = set()
+    train_groups = set(train_only_groups)
     valid_groups: set = set()
     for comp_g, comp_c in components:
-        solved = _solve_group_component(comp_g, comp_c, group_classes, class_to_groups, order)
+        solved = _solve_group_component(
+            comp_g, comp_c, group_classes, class_to_groups, order, reserved_classes
+        )
         if solved is None:
             raise InfeasibleGroupSplitError(infeasible_msg)
         tr_c, va_c = solved
@@ -295,7 +306,7 @@ def selection_split(frame, groups, spec, classification):
                 break
         else:
             if classification:
-                train, valid = _class_aware_group_split(
+                train, valid = class_aware_group_split(
                     y, groups, spec["validation_fraction"], spec["seed"]
                 )
             else:

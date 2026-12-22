@@ -123,6 +123,29 @@ def test_rare_class_stays_in_training(fits):
             assert set(groups.loc[X.index]).isdisjoint(groups.loc[X_val.index])
 
 
+def test_training_only_study_still_provides_labels_for_training(fits):
+    # NAFLD, n=20, fold 2 after holding out the tuning scoring rows.
+    # F4 forces GSE174478 into training. That study also supplies F1 and F3.
+    groups = pd.Series(["GSE162694"] * 2 + ["GSE174478"] * 4 + ["GSE240729"] * 7)
+    frame = pd.DataFrame({"x": range(13), "target": [0, 2, 1, 1, 3, 4, 0, 1, 2, 2, 2, 2, 3]})
+    model = classifier()
+    model.fit(frame, groups=groups)
+    _, X, y, (X_val, y_val), _ = fits[0]
+    assert set(groups.loc[X.index]) == {"GSE162694", "GSE174478"}
+    assert set(groups.loc[X_val.index]) == {"GSE240729"}
+    assert set(y) == {0, 1, 2, 3, 4}
+    assert set(y_val) == {0, 1, 2, 3}
+    assert model.get_fit_stats()["iltm_validation_rows"] == 7
+
+
+def test_single_eligible_group_can_be_the_holdout(fits):
+    frame = pd.DataFrame({"x": range(5), "target": [0, 1, 2, 0, 1]})
+    classifier().fit(frame, groups=pd.Series(["A", "A", "A", "B", "B"]))
+    _, X, _, (X_val, _), _ = fits[0]
+    assert list(X.index) == [0, 1, 2]
+    assert list(X_val.index) == [3, 4]
+
+
 def test_no_random_split_when_a_holdout_is_impossible(fits):
     frame = pd.DataFrame({"x": range(8), "target": [0, 1] * 4})
     model = classifier()
@@ -178,6 +201,8 @@ def test_tuning_keeps_scoring_rows_separate_and_refits_on_timeout(fits):
     tuned.fit(frame, groups=groups)
     audit = tuned.get_fit_stats()["tuning"]
     assert audit["search_truncated"] and audit["selected_candidate"] == 0
+    assert audit["candidates"][0]["fit_stats"]["iltm_validation_rows"] == len(fits[0][3][1])
+    assert audit["refit_stats"]["iltm_validation_rows"] == len(fits[-1][3][1])
     assert audit["candidates"][1]["status"] == "time_limit"
     assert len(fits) == 3
     scoring = set(map(int, audit["split"]["validation_row_ids"]))
