@@ -201,8 +201,6 @@ class TunedModel:
                     )
                     candidate_model.fit(inner_train, groups=inner_groups)
                     fit_time = time.monotonic() - candidate_started
-                    if stats := candidate_model.get_fit_stats():
-                        candidate["fit_stats"] = stats
                     score = self._score_candidate(candidate_model, inner_valid)
                 candidate.update(
                     status="completed",
@@ -243,8 +241,6 @@ class TunedModel:
             refitted.fit(full_train, groups=refit_groups)
         self.model = refitted
         self._refit_completed = True
-        if stats := refitted.get_fit_stats():
-            audit["refit_stats"] = stats
 
         if time.monotonic() > total_deadline:
             raise UnitTimeoutError("Total search and refit budget exceeded")

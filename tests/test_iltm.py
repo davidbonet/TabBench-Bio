@@ -1,9 +1,7 @@
 """Exercise the native iLTM adapter without downloading weights."""
 
 import importlib
-import json
 import sys
-from pathlib import Path
 from types import ModuleType
 
 import numpy as np
@@ -13,13 +11,8 @@ import pytest
 from tabbench_bio.dataset import TaskType
 from tabbench_bio.model_registry import MODEL_REGISTRY
 from tabbench_bio.models.estimator import EstimatorModel, estimator_factory
-from tabbench_bio.models.tuned import TunedModel
 from tabbench_bio.predictions import compute_predictions
-from tabbench_bio.time_budget import _time_budget
-from tabbench_bio.tuning import candidates, tuning_specs
-
-ROSTER = Path(__file__).parents[1] / "configs/models/iltm_tuned.json"
-SPEC = tuning_specs(json.loads(ROSTER.read_text()))["ILTM-TUNED"]
+from tabbench_bio.time_budget import UnitTimeoutError, _time_budget
 
 
 @pytest.fixture
@@ -43,7 +36,7 @@ def fits(monkeypatch):
             self.classes_ = np.unique(y)
             self.columns = X.columns
             calls.append((self.params, X, y, eval_set, fit_max_time))
-            if self.params.get("checkpoint") == "timeout":
+            if fit_max_time == 0:
                 raise TimeoutError("iLTM fit time budget expired")
 
         def predict_proba(self, X):
@@ -124,7 +117,7 @@ def test_rare_class_stays_in_training(fits):
 
 
 def test_training_only_study_still_provides_labels_for_training(fits):
-    # NAFLD, n=20, fold 2 after holding out the tuning scoring rows.
+    # Three studies from the NAFLD dataset.
     # F4 forces GSE174478 into training. That study also supplies F1 and F3.
     groups = pd.Series(["GSE162694"] * 2 + ["GSE174478"] * 4 + ["GSE240729"] * 7)
     frame = pd.DataFrame({"x": range(13), "target": [0, 2, 1, 1, 3, 4, 0, 1, 2, 2, 2, 2, 3]})
@@ -179,69 +172,20 @@ def test_remaining_time_is_capped_by_the_outer_deadline(fits):
     assert 0 < fits[0][-1] <= 30
 
 
-def test_tuning_keeps_scoring_rows_separate_and_refits_on_timeout(fits):
+def test_backend_timeout_is_recorded_as_a_unit_timeout(fits, monkeypatch):
+    monkeypatch.setattr(sys.modules["tabbench_bio.models.iltm"], "remaining_time", lambda: 0.0)
+    frame = pd.DataFrame({"x": range(20), "target": [0, 1] * 10})
+    with pytest.raises(UnitTimeoutError, match="iLTM fit time budget expired"):
+        classifier().fit(frame)
+
+
+def test_reject_parameter_overrides(fits):
+    with pytest.raises(AssertionError, match="ILTM does not accept parameters"):
+        classifier(params={"checkpoint": "other"})
+
+
+def test_reject_imputation_before_the_internal_split():
     assert MODEL_REGISTRY["ILTM"].inner_validation
-    frame = pd.DataFrame({"x": range(100), "target": [0, 1] * 50})
-    groups = pd.Series(np.repeat(np.arange(10), 10))
-    spec = {
-        **SPEC,
-        "grid": [
-            {"checkpoint": ["cbrconcat"], "checkpoint_mix": ["default"]},
-            {"checkpoint": ["timeout"]},
-        ],
-    }
-    tuned = TunedModel(
-        model_key="ILTM-TUNED",
-        tuning=spec,
-        nan_policy="native",
-        task_type=TaskType.Classification,
-        time_limit=180,
-        num_cpus=2,
-    )
-    tuned.fit(frame, groups=groups)
-    audit = tuned.get_fit_stats()["tuning"]
-    assert audit["search_truncated"] and audit["selected_candidate"] == 0
-    assert audit["candidates"][0]["fit_stats"]["iltm_validation_rows"] == len(fits[0][3][1])
-    assert audit["refit_stats"]["iltm_validation_rows"] == len(fits[-1][3][1])
-    assert audit["candidates"][1]["status"] == "time_limit"
-    assert len(fits) == 3
-    scoring = set(map(int, audit["split"]["validation_row_ids"]))
-    for _, X, _, (X_val, _), budget in fits[:2]:
-        assert set(X.index) | set(X_val.index) == set(frame.index) - scoring
-        assert set(groups.loc[X.index]).isdisjoint(groups.loc[X_val.index])
-        assert 0 < budget <= 144
-    params, X, _, (X_val, _), _ = fits[-1]
-    assert params["checkpoint"] == "cbrconcat" and params["checkpoint_mix"] == "default"
-    assert set(X.index) | set(X_val.index) == set(frame.index)
-    assert set(groups.loc[X.index]).isdisjoint(groups.loc[X_val.index])
-
-
-@pytest.mark.parametrize("key", ["ILTM", "ILTM-TUNED"])
-def test_reject_imputation_before_the_internal_split(key):
-    config = {
-        "subsample": None,
-        "models": [key],
-        "model_tuning": {"ILTM-TUNED": SPEC},
-        "nan_policy": {"ILTM": "median"},
-    }
+    config = {"subsample": None, "models": ["ILTM"], "nan_policy": {"ILTM": "median"}}
     with pytest.raises(AssertionError, match="would leak validation statistics"):
         compute_predictions(config)
-
-
-def test_frozen_grid_matches_iltm_search_space():
-    iltm = pytest.importorskip("iltm")
-    if iltm.__version__ != "0.1.8":
-        pytest.skip("The frozen search uses iLTM 0.1.8")
-    rng = np.random.default_rng(1234)
-    space = iltm.get_hyperparameter_search_space()
-    grid = candidates(SPEC, "classification")
-    assert grid == candidates(SPEC, "regression")
-    assert len(grid) == 26
-    for row in grid[1:]:
-        draw = iltm.sample_hyperparameters(rng)
-        assert row.keys() == {k for k, v in space.items() if v["type"] != "constant"}
-        for k, v in row.items():
-            if isinstance(v, float):
-                assert v == pytest.approx(draw[k], rel=1e-12, abs=1e-15)
-            else:
-                assert v == draw[k]

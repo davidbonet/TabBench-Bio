@@ -67,14 +67,12 @@ class _ILTMEstimator:
         fit_device: str,
         num_cpus: int,
         random_state: int,
-        params: dict,
         time_limit: float | None,
     ) -> None:
         self.regression = task == "regression"
         self.fit_device = fit_device
         self.num_cpus = num_cpus
         self.random_state = random_state
-        self.params = {"checkpoint": CHECKPOINT_NAME, **params}
         self.time_limit = time_limit
         self.model = None
         self.validation_rows: int | None = None
@@ -83,13 +81,12 @@ class _ILTMEstimator:
     def prepare(self) -> None:
         if self.model is not None:
             return
-        # iLTM resolves the selected checkpoint or checkpoint mix at construction.
         estimator = iLTMRegressor if self.regression else iLTMClassifier
         self.model = estimator(
             device=self.fit_device,
             seed=self.random_state,
             n_jobs=self.num_cpus,
-            **self.params,
+            checkpoint=CHECKPOINT_NAME,
         )
 
     def fit(self, X, y, *, groups: pd.Series | None = None):
@@ -128,7 +125,6 @@ class _ILTMEstimator:
         try:
             self.model.fit(X, y, eval_set=eval_set, fit_max_time=remaining)
         except TimeoutError as error:
-            # The tuner can still refit a previously completed candidate.
             raise UnitTimeoutError(str(error)) from error
         if not self.regression:
             self.classes_ = np.asarray(self.model.classes_)
@@ -156,6 +152,7 @@ def create_iltm(
     time_limit: float | None,
 ) -> _ILTMEstimator:
     assert task in ("classification", "regression"), f"Unsupported task: {task}"
+    assert not params, f"ILTM does not accept parameters: {sorted(params)}"
     if version("iltm") != "0.1.8":
         raise RuntimeError("ILTM requires iltm==0.1.8. Install the iltm profile.")
     fit_device = torch_device(device, num_cpus, "iLTM")
@@ -164,6 +161,5 @@ def create_iltm(
         fit_device=fit_device,
         num_cpus=num_cpus,
         random_state=random_state,
-        params=params,
         time_limit=time_limit,
     )

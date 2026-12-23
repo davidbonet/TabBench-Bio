@@ -50,7 +50,6 @@ def test_fallback_rejects_different_inherited_nan_policies():
         ("XT", {"classification": 13, "regression": 13}),
         ("XGB", {"classification": 21, "regression": 21}),
         ("LR", {"classification": 7, "regression": 7}),
-        ("ILTM", {"classification": 26, "regression": 26}),
     ],
 )
 def test_shipped_grids_load_for_both_tasks(tmp_path, debug_config, parent, counts):
@@ -71,10 +70,6 @@ def test_shipped_grids_load_for_both_tasks(tmp_path, debug_config, parent, count
 
 def test_every_shipped_grid_places_untuned_default_first():
     expected = {
-        "iltm_tuned.json": {
-            "classification": {"checkpoint": "xgbrconcat"},
-            "regression": {"checkpoint": "xgbrconcat"},
-        },
         "lr_tuned.json": {
             "classification": {"C": 1.0},
             "regression": {"alpha": 1.0},

@@ -51,7 +51,7 @@ def _job_shards(
     model_key: str, n_train: int | None, grid: dict
 ) -> list[tuple[int | None, int, int]]:
     """Return ``(seed_index, num_shards, shard_index)`` slices that fit inside 24h SLURM walls."""
-    if model_key in {"AUTOGLUON", "ILTM-TUNED"} or n_train is None or n_train >= 500:
+    if model_key == "AUTOGLUON" or n_train is None or n_train >= 500:
         # The full registry uses four shards. Small explicit rosters fit in one.
         rosters = [grid["datasets"], grid["datasets_regression"]]
         shards = 4
@@ -268,8 +268,9 @@ def build_plan(
                     # DUMMY is pre-populated across all 28 cells in the prepare stage.
                     continue
                 for seed_index, num_shards, shard_index in _job_shards(key, n_train, grid):
-                    if seed_index is not None:
-                        worst_case_splits = math.ceil(n_cell_datasets / num_shards)
+                    if key == "AUTOGLUON" or n_train is None or n_train >= 500:
+                        folds_per_task = cv_folds if seed_index is None else 1
+                        worst_case_splits = folds_per_task * math.ceil(n_cell_datasets / num_shards)
                         assert worst_case_splits <= 18, (
                             f"{cell}/{key} worst-case {worst_case_splits}h exceeds 24h wall margin"
                         )

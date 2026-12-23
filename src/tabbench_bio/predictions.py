@@ -694,8 +694,7 @@ def compute_predictions(
             f"Unknown or retired model {key!r} (base {canonical_parent!r})"
         )
         spec = MODEL_REGISTRY[canonical_parent]
-        # A tuned parent may also hold out rows inside each candidate fit.
-        if spec.inner_validation:
+        if spec.inner_validation and key not in model_tuning_cfg:
             nan_pol_cfg = resolve_nan_policy(config, key)
             assert nan_pol_cfg in ("native", "none", "zero"), (
                 f"{key} uses internal validation; outer nan_policy={nan_pol_cfg!r} "

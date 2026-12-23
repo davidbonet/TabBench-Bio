@@ -604,12 +604,6 @@
     "description": "Legacy TabPFN identifier retained for older benchmark configurations and result files. Its execution uses the native AutoGluon integration rather than a separate benchmark adapter."
   },
   {
-    "key": "ILTM-TUNED",
-    "base_model": "ILTM",
-    "display": "iLTM (tuned)",
-    "description": "Selection starts with the default iLTM configuration, followed by up to 25 seeded draws from the iLTM 0.1.8 search space. Where feasible, each fit reserves separate training rows for early stopping and adaptive retrieval. Holding out whole groups can exceed the 10% target."
-  },
-  {
     "key": "LR-TUNED",
     "base_model": "LR",
     "display": "Logistic Regression (tuned)",

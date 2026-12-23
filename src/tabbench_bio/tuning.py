@@ -7,7 +7,7 @@ import re
 import numpy as np
 from sklearn.model_selection import GroupShuffleSplit, ParameterGrid, train_test_split
 
-TUNABLE_MODELS = frozenset({"RF", "XT", "LR", "KNN", "XGB", "NN_TORCH", "ILTM"})
+TUNABLE_MODELS = frozenset({"RF", "XT", "LR", "KNN", "XGB", "NN_TORCH"})
 
 
 def tuning_specs(models):

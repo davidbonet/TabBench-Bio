@@ -36,9 +36,6 @@ def test_tdc_rerun_is_limited_to_corrected_and_new_datasets(tmp_path):
         len(plan["gpu_jobs"]),
     )
     assert all(j["num_shards"] == 1 for j in plan["cpu_jobs"] + plan["gpu_jobs"])
-    tuned = [j for j in plan["gpu_jobs"] if j["model"] == "ILTM-TUNED"]
-    assert len(tuned) == 28 * 5
-    assert {j["seed_index"] for j in tuned} == set(range(5))
     tdc = [s for s in runnable_specs() if s.source == "tdc"]
     assert len(tdc) == 6
     for cell in plan["cells"]:
@@ -100,24 +97,7 @@ def test_tcml_v3_plan_generates_28_valid_cells_and_clean_jobs(tmp_path):
     assert plan["environments"]["tabpfn4api"] == ["TABPFN-V4-API"]
     assert any(job["model"] == "TABPFN-V4-API" for job in plan["cpu_jobs"])
     tuned_models = {job["model"] for job in all_jobs if job["model"].endswith("-TUNED")}
-    assert tuned_models == {
-        "RF-TUNED",
-        "XT-TUNED",
-        "LR-TUNED",
-        "XGB-TUNED",
-        "NN_TORCH-TUNED",
-        "ILTM-TUNED",
-    }
-    assert plan["environments"]["iltm"] == ["ILTM"]
-    # Even small iLTM searches can exceed the worker wall time without sharding.
-    tuned = [j for j in plan["gpu_jobs"] if j["model"] == "ILTM-TUNED"]
-    assert len(tuned) == 28 * 5 * 4
-    assert {(j["cell"], j["seed_index"], j["num_shards"], j["shard_index"]) for j in tuned} == {
-        (cell["cell"], seed, 4, shard)
-        for cell in plan["cells"]
-        for seed in range(5)
-        for shard in range(4)
-    }
+    assert tuned_models == {"RF-TUNED", "XT-TUNED", "LR-TUNED", "XGB-TUNED", "NN_TORCH-TUNED"}
 
     # AUTOGLUON stays isolated to its own environment and is sharded 5 folds x 4 shards = 20/cell.
     ag_jobs = [job for job in plan["gpu_jobs"] if job["model"] == "AUTOGLUON"]
